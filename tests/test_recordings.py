@@ -4,12 +4,18 @@ import errno
 import logging
 import time
 from dataclasses import replace
+from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
 from blink_live_client import BlinkError
 from blink_live_client.errors import ApiError, StorageBusy
-from blink_live_client.recordings import Recordings, archive_file, recording_error
+from blink_live_client.recordings import (
+    Recordings,
+    archive_file,
+    archive_filename,
+    recording_error,
+)
 
 
 class FakeClient:
@@ -259,7 +265,7 @@ async def test_manifest_failure_does_not_baseline(module, memory):
 async def test_download_refuses_to_overwrite_unindexed_file(module, clip, memory, tmp_path):
     recordings = Recordings(FakeClient(module, [clip]), {}, memory.save, memory.notify, tmp_path)
     await recordings.refresh()
-    path = tmp_path / f"blink-live-{clip.key}.mp4"
+    path = tmp_path / archive_filename(clip, None)
     path.write_bytes(b"user-owned-file")
     with pytest.raises(FileExistsError):
         await recordings.download(clip.key)
@@ -306,3 +312,11 @@ async def test_archive_index_write_failure_leaves_retryable_download(
     recordings.save = memory.save
     assert (await recordings.download(clip.key)).exists()
     assert memory.events[0][0] == "clip_saved"
+
+
+def test_archive_filename_starts_with_local_time_and_camera(clip):
+    name = archive_filename(clip, "Front Door:1")
+    stamp = datetime.fromisoformat(clip.created_at).astimezone().strftime("%Y%m%d-%H%M%S")
+    assert name.startswith(f"{stamp}_FrontDoor1_")
+    assert name.endswith(".mp4") and ":" not in name
+    assert name == archive_filename(clip, "Front Door:1")

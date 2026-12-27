@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import errno
+import hashlib
 import logging
 import os
 import stat
@@ -40,6 +41,25 @@ def recording_error(error: Exception) -> str:
     if isinstance(error, OSError):
         return f"filesystem {errno.errorcode.get(error.errno, 'error')}"
     return type(error).__name__
+
+
+def archive_filename(clip: Clip, camera_name: str | None) -> str:
+    """Name archived clips so a folder listing sorts by time and shows the camera.
+
+    Format: 20261227-222915_FrontDoor_1a2b3c.mp4 (recording start in the HA
+    host's local time, camera name, 6 hex of a hash of the stable clip key).
+    The hash keeps the name deterministic and unique per clip, so an existing
+    file still blocks the download instead of being silently renamed around.
+    No ':' (macOS/Samba reject or mangle it). The archive index stores the
+    full path, so pruning and serving do not depend on this format.
+    """
+    try:
+        stamp = datetime.fromisoformat(clip.created_at).astimezone().strftime("%Y%m%d-%H%M%S")
+    except (TypeError, ValueError):
+        stamp = "unknown-time"
+    name = "".join(c for c in (camera_name or "") if c.isalnum() or c in "-_")[:40] or "camera"
+    digest = hashlib.sha1(clip.key.encode(), usedforsecurity=False).hexdigest()[:6]
+    return f"{stamp}_{name}_{digest}.mp4"
 
 
 def fingerprint(path: Path) -> list[int]:
@@ -232,7 +252,8 @@ class Recordings:
                 return existing
         self.operation = "Archive directory access"
         directory = await asyncio.to_thread(directory.resolve, True)
-        filename = f"blink-live-{key}.mp4"
+        device = getattr(self.client, "devices", {}).get(clip.camera_key)
+        filename = archive_filename(clip, device.name if device else None)
         path = directory / filename
         fd, temporary = await _temporary_file(directory)
         total = 0
@@ -303,8 +324,8 @@ class Recordings:
             raise
         self.operation = "Saved recording notification"
         _LOGGER.debug(
-            "Download completed: clip=%s bytes=%s local_file=blink-live-%s.mp4 indexed=true",
-            clip.key, signature[2], clip.key,
+            "Download completed: clip=%s bytes=%s local_file=%s indexed=true",
+            clip.key, signature[2], path.name,
         )
         await self.notify("clip_saved", {**clip.event_data(), "path": str(path)})
 
