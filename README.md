@@ -131,9 +131,7 @@ Enable the integration's **debug logging** before reproducing a sync problem.
 It captures successful API/media connections, HTTP status and timing, bounded
 JSON summaries, hub command waits/completion, listing/baseline/new-clip counts,
 and each download's start, byte progress, failure or successful local commit.
-Archived files are named by recording start (the HA host's local time), camera
-and a short hash of the clip ID, e.g. `20261227-222915_FrontDoor_1a2b3c.mp4`;
-the `Download completed` log line names both the clip ID and the file. A
+The stable clip ID in download logs matches `blink-live-CLIP_ID.mp4`. A
 `Download completed` entry means the file and archive index have been committed;
 `Download started` alone does not mean a local copy exists yet.
 
